@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>이미지 유사도 분석기</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Sans+KR:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #0e0e12;
+    --surface: #16161e;
+    --surface2: #1e1e2a;
+    --border: #2a2a3a;
+    --accent: #7c6af7;
+    --accent2: #4ecdc4;
+    --accent3: #f7c948;
+    --text: #e8e8f0;
+    --text-dim: #7a7a9a;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'Noto Sans KR', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 32px 24px;
+  }
+
+  header { text-align: center; margin-bottom: 40px; }
+  header .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 10px;
+  }
+  header h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+  header h1 span { color: var(--accent); }
+  header p { margin-top: 10px; font-size: 13px; color: var(--text-dim); line-height: 1.7; }
+
+  .pipeline-label {
+    display: flex; align-items: center; justify-content: center;
+    gap: 8px; margin-bottom: 28px;
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim); letter-spacing: 0.1em;
+    flex-wrap: wrap;
+  }
+  .pipeline-label .step {
+    padding: 4px 10px; border-radius: 4px;
+    background: var(--surface2); border: 1px solid var(--border);
+  }
+  .pipeline-label .arrow { color: var(--accent); }
+
+  /* ── 1번 칸: 사물 참조 이미지 영역 ── */
+  .ref-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  .ref-section-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .ref-section-title {
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  .slot-num {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    color: var(--bg); background: var(--accent);
+    border-radius: 4px; width: 22px; height: 22px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .slot-num.n2 { background: var(--accent2); }
+  .slot-num.n3 { background: var(--accent3); }
+
+  .slot-title { font-size: 13px; font-weight: 600; }
+  .slot-desc { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+  /* 참조 이미지 그리드 */
+  .ref-grid {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .ref-item {
+    position: relative;
+    width: 120px;
+    flex-shrink: 0;
+  }
+
+  .ref-thumb {
+    width: 120px; height: 90px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.2s;
+    position: relative;
+  }
+  .ref-thumb:hover { border-color: var(--accent); }
+  .ref-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .ref-thumb input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  .ref-thumb-placeholder {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 6px; color: var(--text-dim); font-size: 11px; text-align: center;
+    padding: 8px;
+    pointer-events: none;
+  }
+  .ref-thumb-placeholder .icon { font-size: 22px; opacity: 0.5; }
+
+  .ref-label-input {
+    margin-top: 6px; width: 100%;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 5px; color: var(--text); font-family: var(--sans);
+    font-size: 11px; padding: 4px 8px; text-align: center;
+    outline: none; transition: border-color 0.2s;
+  }
+  .ref-label-input:focus { border-color: var(--accent); }
+  .ref-label-input::placeholder { color: var(--text-dim); }
+
+  .ref-remove {
+    position: absolute; top: -6px; right: -6px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #ff6b6b; border: none; cursor: pointer;
+    font-size: 10px; color: #fff; display: none;
+    align-items: center; justify-content: center;
+    line-height: 1;
+  }
+  .ref-item.has-image .ref-remove { display: flex; }
+
+  .ref-add-btn {
+    width: 120px; height: 90px;
+    border: 1.5px dashed var(--border); border-radius: 8px;
+    background: transparent; color: var(--text-dim);
+    font-size: 11px; cursor: pointer; font-family: var(--sans);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; transition: border-color 0.2s, color 0.2s;
+    flex-shrink: 0;
+  }
+  .ref-add-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ref-add-btn .plus { font-size: 22px; }
+
+  /* ── 2번·3번 칸 ── */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1px 1fr 1fr;
+    gap: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+
+  .divider-v { background: var(--border); width: 1px; }
+
+  .slot { padding: 20px; }
+  .slot-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+
+  .upload-area {
+    width: 100%; aspect-ratio: 4/3;
+    border: 1.5px dashed var(--border); border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; transition: border-color 0.2s, background 0.2s;
+    background: var(--surface2); position: relative; overflow: hidden;
+  }
+  .upload-area:hover { border-color: var(--accent); background: #1a1a28; }
+  .upload-area.has-image { border-style: solid; border-color: var(--border); }
+  .upload-area input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+  .upload-icon { font-size: 28px; margin-bottom: 8px; opacity: 0.5; }
+  .upload-text { font-size: 12px; color: var(--text-dim); text-align: center; line-height: 1.5; }
+  .upload-area img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--surface2); }
+
+  .result-area {
+    width: 100%; aspect-ratio: 4/3; border-radius: 10px; overflow: hidden;
+    background: var(--surface2); border: 1.5px solid var(--border);
+    display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .result-area canvas, .result-area img { width: 100%; height: 100%; object-fit: contain; }
+  .result-placeholder { font-size: 12px; color: var(--text-dim); text-align: center; padding: 16px; line-height: 1.6; }
+
+  /* ── 버튼 ── */
+  .actions {
+    display: flex; gap: 12px; justify-content: center;
+    margin-bottom: 28px; flex-wrap: wrap;
+  }
+
+  button {
+    font-family: var(--sans); font-size: 14px; font-weight: 600;
+    padding: 12px 28px; border-radius: 8px; border: none;
+    cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+  }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { opacity: 0.85; }
+  .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+
+  /* ── 결과 패널 ── */
+  .results-panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; display: none;
+  }
+  .results-panel.visible { display: block; }
+
+  .results-title {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 20px;
+  }
+
+  /* 최고 유사도 배너 */
+  .winner-banner {
+    display: flex; align-items: center; gap: 16px;
+    background: var(--surface2); border: 1px solid var(--accent);
+    border-radius: 10px; padding: 14px 18px; margin-bottom: 24px;
+    flex-wrap: wrap; gap: 10px;
+  }
+  .winner-label {
+    font-family: var(--mono); font-size: 10px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px;
+  }
+  .winner-name {
+    font-size: 20px; font-weight: 700; color: var(--accent);
+  }
+  .winner-score {
+    font-family: var(--mono); font-size: 13px; color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .winner-thumb {
+    width: 56px; height: 42px; border-radius: 6px; object-fit: cover;
+    border: 1.5px solid var(--accent); flex-shrink: 0;
+    background: var(--surface2);
+  }
+  .winner-crown { font-size: 28px; flex-shrink: 0; }
+
+  /* 섹션 구분 헤더 */
+  .result-section-label {
+    font-family: var(--mono); font-size: 10px; color: var(--text-dim);
+    letter-spacing: 0.12em; text-transform: uppercase;
+    margin: 20px 0 10px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* 개별 유사도 행 */
+  .similarity-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .similarity-row:last-child { border-bottom: none; }
+
+  .sim-ref-thumb {
+    width: 40px; height: 30px; border-radius: 4px; object-fit: cover;
+    background: var(--surface2); border: 1px solid var(--border); flex-shrink: 0;
+  }
+
+  .sim-label { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+  .sim-tag {
+    font-family: var(--mono); font-size: 11px; padding: 3px 8px;
+    border-radius: 4px; background: var(--surface2);
+    border: 1px solid var(--border); color: var(--text-dim); white-space: nowrap;
+  }
+  .sim-name { font-size: 12px; color: var(--text); max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sim-bar-wrap { flex: 1; min-width: 80px; height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+  .sim-bar {
+    height: 100%; border-radius: 4px;
+    transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1); width: 0%;
+  }
+  .sim-bar.orig { background: var(--accent2); }
+  .sim-bar.eq   { background: var(--accent3); }
+  .sim-bar.best { background: var(--accent); }
+
+  .sim-value { font-family: var(--mono); font-size: 16px; font-weight: 600; min-width: 58px; text-align: right; }
+  .sim-verdict { font-size: 11px; min-width: 72px; }
+  .sim-best-tag {
+    font-family: var(--mono); font-size: 10px;
+    background: var(--accent); color: #fff;
+    padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+  }
+
+  /* 공식 박스 */
+  .formula-box {
+    margin-top: 24px; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 20px;
+  }
+  .formula-box .label {
+    font-family: var(--mono); font-size: 10px; color: var(--text-dim);
+    letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px;
+  }
+  .formula-box .formula { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+  .formula-box .formula-desc { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.6; }
+
+  .hidden-canvas { display: none; }
+
+  @media (max-width: 700px) {
+    .bottom-grid { grid-template-columns: 1fr; }
+    .divider-v { display: none; }
+    .ref-item { width: 100px; }
+    .ref-thumb { width: 100px; height: 75px; }
+    .ref-add-btn { width: 100px; height: 75px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">인공지능 수학 탐구 도구</div>
+  <h1>이미지 <span>유사도</span> 분석기</h1>
+  <p>히스토그램 평활화(CDF) · 코사인 유사도(벡터 내적)를 직접 체험해보세요</p>
+</header>
+
+<div class="pipeline-label">
+  <span class="step">사물 참조 이미지들</span>
+  <span class="arrow">→</span>
+  <span class="step">비교 이미지</span>
+  <span class="arrow">→</span>
+  <span class="step">히스토그램 평활화</span>
+  <span class="arrow">→</span>
+  <span class="step">코사인 유사도 판별</span>
+</div>
+
+<!-- ── 1번 칸: 여러 사물 참조 이미지 ── -->
+<div class="ref-section">
+  <div class="ref-section-header">
+    <div class="ref-section-title">
+      <div class="slot-num">1</div>
+      <div>
+        <div class="slot-title">참조 사물 이미지</div>
+        <div class="slot-desc">비교할 사물들을 여러 장 추가하세요 (각 이름도 입력 가능)</div>
+      </div>
+    </div>
+  </div>
+  <div class="ref-grid" id="refGrid">
+    <!-- 참조 아이템들이 JS로 동적 생성됨 -->
+    <button class="ref-add-btn" id="addRefBtn">
+      <span class="plus">＋</span>
+      <span>사물 추가</span>
+    </button>
+  </div>
+</div>
+
+<!-- ── 2번·3번 칸 ── -->
+<div class="bottom-grid">
+  <!-- 슬롯 2 -->
+  <div class="slot" style="grid-column: 1 / 2;">
+    <div class="slot-header">
+      <div class="slot-num n2">2</div>
+      <div>
+        <div class="slot-title">비교 이미지</div>
+        <div class="slot-desc">어떤 사물과 가장 유사한지 판별할 사진</div>
+      </div>
+    </div>
+    <div class="upload-area" id="area2">
+      <div class="upload-icon">🖼️</div>
+      <div class="upload-text">클릭하여 사진 업로드<br><span style="font-size:10px;opacity:0.6">JPG · PNG · WEBP</span></div>
+      <input type="file" id="file2" accept="image/*">
+    </div>
+  </div>
+
+  <div class="divider-v" style="grid-column: 2 / 3;"></div>
+
+  <!-- 슬롯 3 -->
+  <div class="slot" style="grid-column: 3 / 5;">
+    <div class="slot-header">
+      <div class="slot-num n3">3</div>
+      <div>
+        <div class="slot-title">평활화 결과</div>
+        <div class="slot-desc">히스토그램 평활화 적용 후</div>
+      </div>
+    </div>
+    <div class="result-area" id="area3">
+      <div class="result-placeholder">2번 사진을 업로드하면<br>평활화 결과가 여기에 표시돼요</div>
+    </div>
+  </div>
+</div>
+
+<!-- 숨겨진 캔버스 -->
+<canvas id="canvas2" class="hidden-canvas"></canvas>
+<canvas id="canvas3" class="hidden-canvas"></canvas>
+
+<div class="actions">
+  <button class="btn-secondary" id="btnEq" disabled>🔧 히스토그램 평활화 적용</button>
+  <button class="btn-primary"   id="btnSim" disabled>📊 유사도 분석 실행</button>
+  <button class="btn-secondary" id="btnReset">↺ 초기화</button>
+</div>
+
+<div class="results-panel" id="resultsPanel">
+  <div class="results-title">// cosine similarity results</div>
+
+  <!-- 최고 유사도 배너 (원본 기준) -->
+  <div id="winnerOrig" class="winner-banner" style="display:none;">
+    <span class="winner-crown">🏆</span>
+    <img id="winnerOrigThumb" class="winner-thumb" src="" alt="">
+    <div>
+      <div class="winner-label">원본 기준 — 가장 유사한 사물</div>
+      <div class="winner-name" id="winnerOrigName">—</div>
+      <div class="winner-score" id="winnerOrigScore"></div>
+    </div>
+  </div>
+
+  <!-- 최고 유사도 배너 (평활화 기준) -->
+  <div id="winnerEq" class="winner-banner" style="display:none; border-color: var(--accent3);">
+    <span class="winner-crown">✨</span>
+    <img id="winnerEqThumb" class="winner-thumb" src="" alt="" style="border-color: var(--accent3);">
+    <div>
+      <div class="winner-label">평활화 기준 — 가장 유사한 사물</div>
+      <div class="winner-name" id="winnerEqName" style="color: var(--accent3);">—</div>
+      <div class="winner-score" id="winnerEqScore"></div>
+    </div>
+  </div>
+
+  <!-- 원본 유사도 상세 -->
+  <div class="result-section-label">원본 비교 (2번 vs 각 참조)</div>
+  <div id="origRows"></div>
+
+  <!-- 평활화 유사도 상세 -->
+  <div class="result-section-label">평활화 후 비교 (3번 vs 각 참조)</div>
+  <div id="eqRows"></div>
+
+  <div class="formula-box">
+    <div class="label">사용된 수식</div>
+    <div class="formula">cos(θ) = (A · B) / (|A| × |B|)</div>
+    <div class="formula-desc">
+      이미지를 픽셀 밝기값(그레이스케일)의 벡터로 변환한 뒤, 두 벡터의 내적을 각 벡터의 크기(L2 norm)로 나눠 유사도를 계산합니다.<br>
+      값이 1에 가까울수록 유사 · 0에 가까울수록 무관한 이미지
+    </div>
+  </div>
+</div>
+
+<script>
+  const SIZE = 128;
+
+  // ── 상태 ─────────────────────────────────────────────────
+  let refItems = [];   // { id, image, label, dataUrl }
+  let img2 = null;
+  let img3DataURL = null;
+  let eqGray = null;   // 평활화된 canvas3의 gray 벡터
+
+  // ── 참조 이미지 관리 ──────────────────────────────────────
+  let refIdCounter = 0;
+
+  function createRefItem() {
+    const id = ++refIdCounter;
+    const item = { id, image: null, label: `사물 ${id}`, dataUrl: null };
+    refItems.push(item);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'ref-item';
+    wrap.dataset.id = id;
+
+    // 썸네일 영역
+    const thumb = document.createElement('div');
+    thumb.className = 'ref-thumb';
+
+    const placeholder = document.createElement('div');
+    placeholder.className = 'ref-thumb-placeholder';
+    placeholder.innerHTML = '<span class="icon">📷</span><span>클릭하여<br>업로드</span>';
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        item.dataUrl = ev.target.result;
+        const img = new Image();
+        img.onload = () => {
+          item.image = img;
+          // 썸네일 표시
+          placeholder.style.display = 'none';
+          let existImg = thumb.querySelector('img');
+          if (!existImg) {
+            existImg = document.createElement('img');
+            existImg.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:6px;';
+            thumb.insertBefore(existImg, input);
+          }
+          existImg.src = ev.target.result;
+          wrap.classList.add('has-image');
+          removeBtn.style.display = 'flex';
+          updateButtons();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    thumb.appendChild(placeholder);
+    thumb.appendChild(input);
+
+    // 삭제 버튼
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'ref-remove';
+    removeBtn.textContent = '✕';
+    removeBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      refItems = refItems.filter(r => r.id !== id);
+      wrap.remove();
+      updateButtons();
+    });
+
+    // 라벨 입력
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.className = 'ref-label-input';
+    labelInput.placeholder = `사물 ${id}`;
+    labelInput.value = item.label;
+    labelInput.addEventListener('input', () => { item.label = labelInput.value || `사물 ${id}`; });
+
+    wrap.appendChild(removeBtn);
+    wrap.appendChild(thumb);
+    wrap.appendChild(labelInput);
+
+    // 추가 버튼 앞에 삽입
+    const grid = document.getElementById('refGrid');
+    const addBtn = document.getElementById('addRefBtn');
+    grid.insertBefore(wrap, addBtn);
+
+    return item;
+  }
+
+  document.getElementById('addRefBtn').addEventListener('click', () => {
+    createRefItem();
+  });
+
+  // 처음에 2개 참조 슬롯 기본 생성
+  createRefItem();
+  createRefItem();
+
+  // ── 2번 이미지 업로드 ─────────────────────────────────────
+  document.getElementById('file2').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const area = document.getElementById('area2');
+      area.innerHTML = `<input type="file" id="file2" accept="image/*"><img src="${ev.target.result}" alt="">`;
+      area.classList.add('has-image');
+      area.querySelector('input').addEventListener('change', e2 => {
+        document.getElementById('file2').dispatchEvent(new Event('change'));
+      });
+      const img = new Image();
+      img.onload = () => {
+        img2 = img;
+        applyHistogramEqualization(img);
+        updateButtons();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // ── 버튼 활성화 ───────────────────────────────────────────
+  function updateButtons() {
+    const hasRef = refItems.some(r => r.image !== null);
+    document.getElementById('btnEq').disabled  = !img2;
+    document.getElementById('btnSim').disabled = !(img2 && eqGray && hasRef);
+  }
+
+  // ── 그레이스케일 벡터 추출 ───────────────────────────────
+  function getGrayVector(img) {
+    const c = document.createElement('canvas');
+    c.width = SIZE; c.height = SIZE;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, SIZE, SIZE);
+    const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
+    const gray = new Float32Array(SIZE * SIZE);
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      gray[i] = 0.299 * data[i*4] + 0.587 * data[i*4+1] + 0.114 * data[i*4+2];
+    }
+    return gray;
+  }
+
+  // ── 히스토그램 평활화 ────────────────────────────────────
+  function applyHistogramEqualization(img) {
+    const canvas2 = document.getElementById('canvas2');
+    canvas2.width = SIZE; canvas2.height = SIZE;
+    const ctx2 = canvas2.getContext('2d');
+    ctx2.drawImage(img, 0, 0, SIZE, SIZE);
+    const imageData = ctx2.getImageData(0, 0, SIZE, SIZE);
+    const data = imageData.data;
+    const N = SIZE * SIZE;
+
+    const gray = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      gray[i] = Math.round(0.299 * data[i*4] + 0.587 * data[i*4+1] + 0.114 * data[i*4+2]);
+    }
+
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < N; i++) hist[gray[i]]++;
+
+    const cdf = new Array(256).fill(0);
+    cdf[0] = hist[0];
+    for (let i = 1; i < 256; i++) cdf[i] = cdf[i-1] + hist[i];
+    const cdfMin = cdf.find(v => v > 0);
+
+    const lut = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) {
+      lut[i] = Math.round((cdf[i] - cdfMin) / (N - cdfMin) * 255);
+    }
+
+    const canvas3 = document.getElementById('canvas3');
+    canvas3.width = SIZE; canvas3.height = SIZE;
+    const ctx3 = canvas3.getContext('2d');
+    const newData = ctx3.createImageData(SIZE, SIZE);
+    for (let i = 0; i < N; i++) {
+      const v = lut[gray[i]];
+      newData.data[i*4] = v; newData.data[i*4+1] = v; newData.data[i*4+2] = v; newData.data[i*4+3] = 255;
+    }
+    ctx3.putImageData(newData, 0, 0);
+
+    // 3번 칸에 표시
+    const area3 = document.getElementById('area3');
+    area3.innerHTML = `<canvas width="${SIZE}" height="${SIZE}" style="width:100%;height:100%;object-fit:contain;image-rendering:pixelated;background:#16161e;"></canvas>`;
+    const dispCanvas = area3.querySelector('canvas');
+    dispCanvas.getContext('2d').putImageData(newData, 0, 0);
+    img3DataURL = canvas3.toDataURL();
+
+    // eqGray 저장
+    eqGray = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      eqGray[i] = 0.299 * newData.data[i*4] + 0.587 * newData.data[i*4+1] + 0.114 * newData.data[i*4+2];
+    }
+
+    updateButtons();
+  }
+
+  document.getElementById('btnEq').addEventListener('click', () => {
+    if (img2) applyHistogramEqualization(img2);
+  });
+
+  // ── 코사인 유사도 ─────────────────────────────────────────
+  function cosineSimilarity(a, b) {
+    let dot = 0, nA = 0, nB = 0;
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i]; nA += a[i] * a[i]; nB += b[i] * b[i];
+    }
+    if (nA === 0 || nB === 0) return 0;
+    return dot / (Math.sqrt(nA) * Math.sqrt(nB));
+  }
+
+  function verdict(score) {
+    if (score >= 0.95) return { text: '매우 유사 ✦', color: '#7c6af7' };
+    if (score >= 0.85) return { text: '유사함',      color: '#4ecdc4' };
+    if (score >= 0.70) return { text: '약간 유사',   color: '#f7c948' };
+    return                    { text: '낮은 유사도', color: '#ff6b6b' };
+  }
+
+  // ── 결과 행 생성 ─────────────────────────────────────────
+  function makeRow(ref, score, isBest, barClass) {
+    const row = document.createElement('div');
+    row.className = 'similarity-row';
+    const v = verdict(score);
+
+    const thumbHtml = ref.dataUrl
+      ? `<img class="sim-ref-thumb" src="${ref.dataUrl}" alt="">`
+      : `<div class="sim-ref-thumb" style="display:flex;align-items:center;justify-content:center;font-size:16px;">📷</div>`;
+
+    row.innerHTML = `
+      ${thumbHtml}
+      <div class="sim-label">
+        <span class="sim-tag">#${ref.id}</span>
+        <span class="sim-name" title="${ref.label}">${ref.label}</span>
+      </div>
+      <div class="sim-bar-wrap">
+        <div class="sim-bar ${barClass}" style="width:0%" data-target="${(score * 100).toFixed(2)}"></div>
+      </div>
+      <div class="sim-value" style="color:${v.color}">${score.toFixed(4)}</div>
+      <div class="sim-verdict" style="color:${v.color}">${v.text}</div>
+      ${isBest ? '<span class="sim-best-tag">최고 유사</span>' : ''}
+    `;
+    return row;
+  }
+
+  // ── 분석 실행 ─────────────────────────────────────────────
+  document.getElementById('btnSim').addEventListener('click', () => {
+    const activeRefs = refItems.filter(r => r.image !== null);
+    if (activeRefs.length === 0) {
+      alert('1번 칸에 참조 이미지를 1장 이상 업로드해주세요.');
+      return;
+    }
+
+    const gray2 = getGrayVector(img2);
+
+    // 각 참조 이미지에 대해 유사도 계산
+    const results = activeRefs.map(ref => {
+      const grayRef = getGrayVector(ref.image);
+      const simOrig = cosineSimilarity(gray2, grayRef);
+      const simEq   = cosineSimilarity(eqGray, grayRef);
+      return { ref, simOrig, simEq };
+    });
+
+    // 원본 기준 정렬 (높은 순)
+    const sortedOrig = [...results].sort((a, b) => b.simOrig - a.simOrig);
+    const sortedEq   = [...results].sort((a, b) => b.simEq   - a.simEq);
+    const bestOrig   = sortedOrig[0];
+    const bestEq     = sortedEq[0];
+
+    // 결과 패널 표시
+    const panel = document.getElementById('resultsPanel');
+    panel.classList.add('visible');
+
+    // 승자 배너
+    const wOrig = document.getElementById('winnerOrig');
+    wOrig.style.display = 'flex';
+    document.getElementById('winnerOrigThumb').src  = bestOrig.ref.dataUrl || '';
+    document.getElementById('winnerOrigName').textContent  = bestOrig.ref.label;
+    document.getElementById('winnerOrigScore').textContent = `코사인 유사도: ${bestOrig.simOrig.toFixed(4)}`;
+
+    const wEq = document.getElementById('winnerEq');
+    wEq.style.display = 'flex';
+    document.getElementById('winnerEqThumb').src  = bestEq.ref.dataUrl || '';
+    document.getElementById('winnerEqName').textContent  = bestEq.ref.label;
+    document.getElementById('winnerEqScore').textContent = `코사인 유사도: ${bestEq.simEq.toFixed(4)}`;
+
+    // 원본 비교 행 렌더링
+    const origRows = document.getElementById('origRows');
+    origRows.innerHTML = '';
+    sortedOrig.forEach(r => {
+      origRows.appendChild(makeRow(r.ref, r.simOrig, r.ref.id === bestOrig.ref.id, 'orig'));
+    });
+
+    // 평활화 비교 행 렌더링
+    const eqRows = document.getElementById('eqRows');
+    eqRows.innerHTML = '';
+    sortedEq.forEach(r => {
+      eqRows.appendChild(makeRow(r.ref, r.simEq, r.ref.id === bestEq.ref.id, 'eq'));
+    });
+
+    // 막대 애니메이션
+    setTimeout(() => {
+      document.querySelectorAll('.sim-bar[data-target]').forEach(bar => {
+        bar.style.width = bar.dataset.target + '%';
+      });
+    }, 60);
+  });
+
+  document.getElementById('btnReset').addEventListener('click', () => location.reload());
+</script>
+</body>
+</html>
